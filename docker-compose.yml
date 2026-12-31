@@ -1,0 +1,28 @@
+services:
+  war-room:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TRACKER_DB=/data/tracker.db
+    volumes:
+      - tracker-data:/data
+    restart: unless-stopped
+
+  collector:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TRACKER_DB=/data/tracker.db
+    volumes:
+      - tracker-data:/data
+    command: ["python", "-c", "import time, news_pipeline as n;\nwhile True:\n print(n.sync_live_rss(), flush=True)\n time.sleep(3600)"]
+    restart: unless-stopped
+
+volumes:
+  tracker-data:

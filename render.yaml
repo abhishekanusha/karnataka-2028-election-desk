@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: karnataka-2028-election-desk
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRACKER_DB
+        value: /tmp/tracker.db
