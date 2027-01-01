@@ -7,6 +7,7 @@ from karnataka-tracker-v3. Run with:
 from __future__ import annotations
 
 import csv
+import hmac
 import io
 import json
 import os
@@ -36,6 +37,7 @@ CORE_DIR = LOCAL_CORE if os.path.isdir(LOCAL_CORE) else r"C:\Users\user\.gemini\
 if CORE_DIR not in sys.path:
     sys.path.insert(0, CORE_DIR)
 
+import backtest  # noqa: E402
 import bayesian_engine as be  # noqa: E402
 import geo_data  # noqa: E402
 import news_pipeline  # noqa: E402
@@ -44,7 +46,7 @@ import war_room_data as wr  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
-DB_PATH = os.getenv("TRACKER_DB", r"C:\Users\user\.gemini\antigravity\scratch\karnataka-tracker-v3\tracker.db")
+DB_PATH = news_pipeline.DB_PATH
 SPENDING_CSV = os.path.join(CORE_DIR, "spending.csv")
 
 BASE_DF = geo_data.attach_geo(wr.load_war_room_seats())
@@ -110,8 +112,7 @@ HISTORY_2018_MAP = _load_history_2018()
 
 
 def _ensure_ops_tables() -> None:
-    if not os.path.exists(os.path.dirname(DB_PATH)):
-        return
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -211,6 +212,28 @@ class TimingMiddleware(BaseHTTPMiddleware):
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return resp
+
+
+class WriteGuardMiddleware(BaseHTTPMiddleware):
+    """Protect every state-changing request.
+
+    With ADMIN_TOKEN set, writes need a matching X-Admin-Token header.
+    Without it, only direct requests from this machine may write.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            token = os.getenv("ADMIN_TOKEN", "")
+            if token:
+                supplied = request.headers.get("x-admin-token", "")
+                allowed = hmac.compare_digest(supplied.encode(), token.encode())
+            else:
+                host = request.client.host if request.client else ""
+                proxied = "x-forwarded-for" in request.headers
+                allowed = host in ("127.0.0.1", "::1") and not proxied
+            if not allowed:
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return await call_next(request)
 
 
 def _safe_float(params, name: str, default: float, lo: float, hi: float) -> float:
@@ -1160,6 +1183,14 @@ async def api_bayesian(request: Request) -> JSONResponse:
     return JSONResponse(payload)
 
 
+async def api_backtest(_request: Request) -> JSONResponse:
+    cached = _cache_get("backtest")
+    if cached is None:
+        cached = backtest.run_backtest(BASE_DF)
+        _cache_set("backtest", cached)
+    return JSONResponse(cached)
+
+
 async def api_spending(_request: Request) -> JSONResponse:
     if not os.path.exists(SPENDING_CSV):
         return JSONResponse({"rows": []})
@@ -1182,7 +1213,7 @@ async def _json_error_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 app = Starlette(
-    middleware=[Middleware(TimingMiddleware), Middleware(GZipMiddleware, minimum_size=500)],
+    middleware=[Middleware(TimingMiddleware), Middleware(GZipMiddleware, minimum_size=500), Middleware(WriteGuardMiddleware)],
     exception_handlers={Exception: _json_error_handler},
     routes=[
         Route("/", index),
@@ -1207,6 +1238,7 @@ app = Starlette(
         Route("/api/contestant-sentiment", api_contestant_sentiment),
         Route("/api/candidates", api_candidates),
         Route("/api/bayesian", api_bayesian),
+        Route("/api/backtest", api_backtest),
         Route("/api/geojson/ac", api_geojson_ac),
         Route("/api/geojson/districts", api_geojson_districts),
         Route("/api/spending", api_spending),

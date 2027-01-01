@@ -7,3 +7,5 @@ services:
     envVars:
       - key: TRACKER_DB
         value: /tmp/tracker.db
+      - key: ADMIN_TOKEN
+        generateValue: true

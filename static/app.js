@@ -1,3 +1,21 @@
+(function () {
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async function (url, opts) {
+    if (!opts || !opts.method || opts.method === 'GET' || !String(url).startsWith('/api/')) return realFetch(url, opts);
+    const send = () => {
+      let t = '';
+      try { t = sessionStorage.getItem('ka_admin_token') || ''; } catch {}
+      return realFetch(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Admin-Token': t } });
+    };
+    const res = await send();
+    if (res.status !== 401) return res;
+    const t = window.prompt('Admin token required to make changes');
+    if (!t) return res;
+    try { sessionStorage.setItem('ka_admin_token', t); } catch {}
+    return send();
+  };
+})();
+
 /* Karnataka 2028 Election Intelligence Desk — React 18 + ECharts + Leaflet GeoJSON SPA */
 (function () {
   const { createElement: h, useState, useEffect, useRef, useMemo, useCallback } = React;
@@ -995,6 +1013,7 @@
           }),
 
           // ==================== BAYESIAN POLL UPDATER & BACKTEST ====================
+          tab === 'bayes' && h(BacktestPanel, null),
           tab === 'bayes' && h(BayesianLabView, { bayesParams, setBayesParams, bayesData, theme }),
 
           // ==================== QUANT & BUDGET OPTIMIZER ====================
@@ -1473,10 +1492,25 @@
   }
 
   // ==================== BAYESIAN POLL UPDATER & BACKTEST LAB ====================
+  function BacktestPanel() {
+    const [d, setD] = useState(null);
+    useEffect(() => { fetch('/api/backtest').then((r) => r.json()).then(setD).catch(() => {}); }, []);
+    if (!d || !d.model) return null;
+    const rows = [['Margin + swing model', d.model], ['Same winner as 2018', d.baseline_persistence], ['Same win rate for every seat', d.baseline_base_rate]];
+    return h('div', { className: 'panel p-5' },
+      h('div', { className: 'eyebrow', style: { color: 'var(--accent)' } }, 'Backtest on real results · 2018 to 2023'),
+      h('p', { className: 'text-xs mt-1', style: { color: 'var(--muted)' } }, `${d.method} ${d.limits} Lower Brier and log loss are better.`),
+      h('table', { className: 'w-full text-xs mt-3 tabular' },
+        h('thead', null, h('tr', null, ['Method', 'Seats called right', 'Brier', 'Log loss', `Expected Congress seats (actual ${d.actual_seats})`].map((t) => h('th', { key: t, className: 'text-left py-1' }, t)))),
+        h('tbody', null, rows.map(([name, m]) => h('tr', { key: name },
+          [name, `${m.accuracy_pct}%`, m.brier, m.log_loss, m.expected_seats].map((v, i) => h('td', { key: i, className: 'py-1' }, v)))))),
+      h('p', { className: 'text-xs mt-3' }, `Swing noise measured from results: region ${d.empirical_sigma_swing_pts.regional} pts, seat ${d.empirical_sigma_swing_pts.seat} pts. The simulator assumes ${d.assumed_sigma_swing_pts.regional} and ${d.assumed_sigma_swing_pts.seat}.`));
+  }
+
   function BayesianLabView({ bayesParams, setBayesParams, bayesData, theme }) {
     return h(React.Fragment, null,
       h('div', { className: 'panel p-5 fade-in' },
-        h('div', { className: 'eyebrow', style: { color: 'var(--accent)' } }, 'Normal–Normal Conjugate Model · Posterior Predictive MC · Brier Calibration'),
+        h('div', { className: 'eyebrow', style: { color: 'var(--accent)' } }, 'Normal–Normal Conjugate Model · Posterior Predictive MC · 2018→2023 Backtest'),
         h('h2', { className: 'font-display text-xl font-bold mt-0.5' }, 'Hierarchical Bayesian Poll Updater'),
         h('div', { className: 'grid grid-cols-2 md:grid-cols-4 gap-4 mt-4' },
           [
@@ -1500,14 +1534,14 @@
         )
       ),
       !bayesData
-        ? h('div', { className: 'panel p-10 text-center text-xs font-mono', style: { color: 'var(--muted)' } }, 'Updating conjugate posterior & running 400-election calibration backtest...')
+        ? h('div', { className: 'panel p-10 text-center text-xs font-mono', style: { color: 'var(--muted)' } }, 'Updating conjugate posterior & running 400 simulated elections...')
         : h(React.Fragment, null,
           h('div', { className: 'kpi-strip' },
             h(KpiCell, { label: 'Posterior Mean', value: `${bayesData.bayes.post_mean > 0 ? '+' : ''}${bayesData.bayes.post_mean}`, sub: `95% CI: ${bayesData.bayes.ci95_low} to ${bayesData.bayes.ci95_high}`, tone: 'accent' }),
             h(KpiCell, { label: 'Poll Weight', value: `${bayesData.bayes.poll_weight_pct}%`, sub: `Poll MoE ±${bayesData.bayes.poll_moe95} pts`, tone: 'info' }),
             h(KpiCell, { label: 'Posterior P(113+)', value: `${bayesData.posterior_mc.p_maj}%`, sub: `E[Seats]: ${bayesData.posterior_mc.mean_seats}`, tone: bayesData.posterior_mc.p_maj >= 50 ? 'good' : 'warn' }),
             h(KpiCell, { label: 'Tipping Seat #113', value: `#${bayesData.tipping.tipping_seat.ac_no}`, sub: `${bayesData.tipping.tipping_seat.constituency} (${bayesData.tipping.tipping_seat.win_prob}%)` }),
-            h(KpiCell, { label: 'Brier Score', value: `${bayesData.calibration.brier_hierarchical}`, sub: `vs naive ${bayesData.calibration.brier_naive}`, tone: 'good' })
+            h(KpiCell, { label: 'Simulated Brier', value: `${bayesData.calibration.brier_hierarchical}`, sub: `vs naive ${bayesData.calibration.brier_naive}`, tone: 'good' })
           ),
           h('div', { className: 'grid grid-cols-1 lg:grid-cols-12 gap-4' },
             h('div', { className: 'lg:col-span-7 panel p-5' },
@@ -1551,7 +1585,7 @@
               } })
             ),
             h('div', { className: 'panel p-5' },
-              h('div', { className: 'eyebrow', style: { color: '#10b981' } }, `In-Silico Reliability · ${bayesData.calibration.eval_runs} Runs`),
+              h('div', { className: 'eyebrow', style: { color: '#10b981' } }, `Self-Consistency Check (simulated, not accuracy) · ${bayesData.calibration.eval_runs} Runs`),
               h('h3', { className: 'font-display text-base font-bold mb-2' }, '10-Bin Calibration Curve (Predicted vs Observed)'),
               h(EChart, { height: 255, theme, option: {
                 tooltip: { trigger: 'axis' },

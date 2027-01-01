@@ -33,7 +33,7 @@ import geo_data
 import quant_engine as qe
 import war_room_data as wr
 
-DB_PATH = os.getenv("TRACKER_DB", os.path.join(r"C:\Users\user\.gemini\antigravity\scratch\karnataka-tracker-v3", "tracker.db"))
+DB_PATH = os.getenv("TRACKER_DB") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tracker.db")
 
 # Expanded multi-region & Kannada RSS query bank (Google News RSS)
 LIVE_FEEDS: list[tuple[str, str, str, str]] = [
@@ -136,6 +136,7 @@ def _extract_publisher(title: str) -> str:
 
 
 def _ensure_db() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")

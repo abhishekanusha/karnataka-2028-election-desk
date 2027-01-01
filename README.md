@@ -12,6 +12,11 @@ py -3 server.py
 
 Open `http://127.0.0.1:8000`. Run tests with `py -3 tests/test_production.py`.
 
+Write actions (field notes, CSV upload, refresh, clear cache) work from the same machine. For Docker or a hosted deploy, set `ADMIN_TOKEN`; the app asks for it on the first write.
+
+## Model accuracy
+`/api/backtest` (shown in the Bayesian Lab) predicts 2023 seats from 2018 margins, leaving one region out at a time. The margin-plus-swing model beats "same winner as 2018" but scores worse than giving every seat the same win rate. Treat seat-level probabilities as scenario tools, not forecasts. The Lab's reliability chart is a simulation self-consistency check, not a measure of accuracy.
+
 ## Key Modules & Tabs
 - **Overview**: 224-seat Vidhana Soudha hemicycle (`113` centerline), majority odds needle, coalition bar, regional tile matrix, swing curve, closest flips, and **localStorage Scenario Comparison**.
 - **Choropleth Map**: Official **224 AC boundary polygons** (`core/karnataka_ac.geojson`), **30 pre-Vijayanagara district overlay**, **28 Lok Sabha PC zoom**, and 6 layers (*Winner, Margin, Turnout, Frag, 18→23 Flips, Swing*).
