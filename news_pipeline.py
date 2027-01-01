@@ -138,6 +138,9 @@ def _extract_publisher(title: str) -> str:
 
 
 def _ensure_db() -> sqlite3.Connection:
+    parent = os.path.dirname(os.path.abspath(DB_PATH))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")
