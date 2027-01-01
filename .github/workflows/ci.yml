@@ -40,4 +40,5 @@ jobs:
           node --check docs/static-bridge.js
 
       - name: Validate precomputed GitHub Pages JSON snapshots
-        run: python -c "import json, glob; files=sorted(glob.glob('docs/data/*.json')); assert len(files)>=14, files; [json.load(open(f, encoding='utf-8')) for f in files]; print(f'OK: {len(files)} JSON snapshots valid')"
+        run: |
+          python -c "import json, glob; files=sorted(glob.glob('docs/data/*.json')); assert len(files)>=14, files; [json.load(open(f, encoding='utf-8')) for f in files]; print(f'OK - {len(files)} JSON snapshots valid')"
