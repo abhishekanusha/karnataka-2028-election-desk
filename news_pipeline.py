@@ -33,7 +33,9 @@ import geo_data
 import quant_engine as qe
 import war_room_data as wr
 
-DB_PATH = os.getenv("TRACKER_DB", os.path.join(r"C:\Users\user\.gemini\antigravity\scratch\karnataka-tracker-v3", "tracker.db"))
+_LOCAL_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tracker.db")
+_V3_DB = r"C:\Users\user\.gemini\antigravity\scratch\karnataka-tracker-v3\tracker.db"
+DB_PATH = os.getenv("TRACKER_DB") or (_LOCAL_DB if os.path.exists(_LOCAL_DB) else (_V3_DB if os.path.exists(_V3_DB) else _LOCAL_DB))
 
 # Expanded multi-region & Kannada RSS query bank (Google News RSS)
 LIVE_FEEDS: list[tuple[str, str, str, str]] = [

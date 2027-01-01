@@ -513,6 +513,7 @@
     const [histData, setHistData] = useState(null);
     const [fieldData, setFieldData] = useState(null);
     const [briefData, setBriefData] = useState(null);
+    const [calData, setCalData] = useState(null);
     const [opsNote, setOpsNote] = useState('');
     const [syncing, setSyncing] = useState(false);
     const [syncNote, setSyncNote] = useState('');
@@ -551,6 +552,11 @@
       if (tab !== 'briefing') return;
       fetch(`/api/briefing?swing=${swing}&adjust_by=${adjustBy}`).then((r) => r.json()).then(setBriefData);
     }, [tab, swing, adjustBy]);
+
+    useEffect(() => {
+      if (tab !== 'calibration' && tab !== 'bayes') return;
+      if (!calData) fetch('/api/calibration').then((r) => r.json()).then(setCalData);
+    }, [tab, calData]);
 
     useEffect(() => {
       if (tab !== 'map') return;
@@ -667,7 +673,7 @@
 
     const navGroups = [
       { label: 'Command', items: [['overview', 'Overview', 'overview'], ['map', 'Choropleth Map', 'map'], ['mlas', 'MLAs & Duel', 'mlas'], ['history', 'History 18→23', 'roadmap']] },
-      { label: 'Modeling', items: [['bayes', 'Bayesian Lab', 'bayes'], ['quant', 'Quant & Budget', 'quant'], ['sharing', 'Seat Sharing', 'sharing']] },
+      { label: 'Modeling', items: [['calibration', 'Empirical Lab', 'quant'], ['bayes', 'Bayesian Lab', 'bayes'], ['quant', 'Quant & Budget', 'quant'], ['sharing', 'Seat Sharing', 'sharing']] },
       { label: 'Operations', items: [['field_ops', 'Field Ops & Hub', 'mlas'], ['briefing', 'Briefing Deck', 'news'], ['news', 'News & NLP', 'news'], ['roadmap', 'Roadmap', 'roadmap'], ['ops', 'System & Ops', 'ops']] },
     ];
     const pageTitles = {
@@ -675,6 +681,7 @@
       map: '224-AC Choropleth Map',
       mlas: 'MLAs, Contestant Duel & Post-Mortem',
       history: '2018 → 2023 Real Swing & Flip Ledger',
+      calibration: 'Empirical 2018→2023 Calibration & LORO CV',
       bayes: 'Bayesian Poll Updater & Backtest',
       quant: 'Monte Carlo & Budget Optimizer',
       sharing: 'BJP–JD(S) Seat-Sharing Desk',
@@ -1207,6 +1214,14 @@
             )
           ),
 
+          // ==================== EMPIRICAL 2018 -> 2023 CALIBRATION ====================
+          tab === 'calibration' && h(EmpiricalLabView, {
+            calData,
+            theme,
+            onSelectAc: (ac) => { const found = wrData.seats.find((x) => x.ac_no === ac); if (found) setSelectedSeat(found); },
+            onApplyToBayes: (rho) => { setBayesParams((p) => Object.assign({}, p, { rho })); setTab('bayes'); },
+          }),
+
           // ==================== 2018 -> 2023 REAL HISTORY ====================
           tab === 'history' && h(History2018View, { histData, theme, onSelectAc: (ac) => { const found = wrData.seats.find((x) => x.ac_no === ac); if (found) setSelectedSeat(found); } }),
 
@@ -1231,7 +1246,8 @@
                 ),
                 h('button', { onClick: runAudit, className: 'btn-primary' }, 'Run Live Audit'),
                 h('button', { onClick: clearCache, className: 'btn-ghost' }, 'Flush Cache'),
-                h('a', { href: '/api/metrics', target: '_blank', rel: 'noreferrer', className: 'btn-ghost' }, '/api/metrics ↗')
+                h('a', { href: '/api/metrics', target: '_blank', rel: 'noreferrer', className: 'btn-ghost' }, '/api/metrics ↗'),
+                h('a', { href: '/api/openapi.json', target: '_blank', rel: 'noreferrer', className: 'btn-ghost' }, 'OpenAPI 3.1 ↗')
               )
             ),
             diagData && h(React.Fragment, null,
@@ -2691,6 +2707,127 @@
         ),
         h('div', { className: 'font-mono text-[10px] pt-2 border-t', style: { borderColor: 'var(--border)', color: 'var(--dim)' } },
           'Sources: 2018 & 2023 Assembly results (Wikipedia), 224 AC polygons (HindustanTimesLabs/ECI), live RSS pool. Verify final official figures, Form-26 affidavits, and spending against ECI before publication.'
+        )
+      )
+    );
+  }
+
+  // ==================== EMPIRICAL 2018 -> 2023 CALIBRATION LAB ====================
+  function EmpiricalLabView({ calData, theme, onSelectAc, onApplyToBayes }) {
+    if (!calData) return h('div', { className: 'panel p-10 text-center font-mono text-xs', style: { color: 'var(--muted)' } }, 'Running ANOVA variance decomposition, IRLS logistic regression & LORO CV...');
+    const vc = calData.variance_components;
+    const lg = calData.logistic;
+    const retOpt = {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0 },
+      grid: { left: 8, right: 16, top: 32, bottom: 20, containLabel: true },
+      xAxis: { type: 'category', data: calData.retention.map((r) => `${r.party} (${r.seats_2018})`) },
+      yAxis: { type: 'value', max: 100, name: 'Retention %' },
+      series: [{
+        name: 'Held in 2023 %', type: 'bar', barWidth: 42,
+        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 11 },
+        data: calData.retention.map((r) => ({ value: r.retention_pct, itemStyle: { color: r.party === 'BJP' ? '#f97316' : r.party === 'Congress' ? '#3b82f6' : '#10b981' } })),
+      }],
+    };
+    const rocOpt = {
+      tooltip: { trigger: 'item', formatter: (pt) => `FPR: ${pt.value[0]} · TPR: ${pt.value[1]}` },
+      legend: { top: 0 },
+      grid: { left: 8, right: 16, top: 32, bottom: 28, containLabel: true },
+      xAxis: { type: 'value', min: 0, max: 1, name: 'False Positive Rate', nameLocation: 'middle', nameGap: 20 },
+      yAxis: { type: 'value', min: 0, max: 1, name: 'True Positive Rate' },
+      series: [
+        { name: `LORO CV ROC (AUC=${lg.loro_auc})`, type: 'line', smooth: false, showSymbol: false, color: '#f97316', lineStyle: { width: 2.5 }, areaStyle: { opacity: 0.14 }, data: lg.roc_curve },
+        { name: 'Random (0.50)', type: 'line', showSymbol: false, color: '#64748b', lineStyle: { type: 'dashed', width: 1.5 }, data: [[0, 0], [1, 1]] },
+      ],
+    };
+    const regOpt = {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0 },
+      grid: { left: 8, right: 16, top: 32, bottom: 26, containLabel: true },
+      xAxis: { type: 'category', data: calData.regional.map((r) => r.region.replace(' / ', '/')), axisLabel: { fontSize: 10, interval: 0, rotate: 12 } },
+      yAxis: [{ type: 'value', name: 'Mean Δ (pts)' }, { type: 'value', name: 'SD (pts)' }],
+      series: [
+        { name: 'Mean Swing (pts)', type: 'bar', yAxisIndex: 0, data: calData.regional.map((r) => ({ value: r.mean_alliance_swing, itemStyle: { color: r.mean_alliance_swing >= 0 ? '#10b981' : '#f43f5e' } })) },
+        { name: 'Within-Region SD', type: 'line', yAxisIndex: 1, symbolSize: 8, color: '#3b82f6', data: calData.regional.map((r) => r.sd_alliance_swing) },
+      ],
+    };
+    return h(React.Fragment, null,
+      h('div', { className: 'panel p-5 fade-in flex flex-wrap items-center justify-between gap-3' },
+        h('div', null,
+          h('div', { className: 'eyebrow', style: { color: 'var(--accent)' } }, 'Real 2018 → 2023 Empirical Fit · ANOVA Variance Components · IRLS L2-Logistic · LORO CV'),
+          h('h2', { className: 'font-display text-xl font-bold mt-0.5' }, 'Empirical Model Calibration Lab'),
+          h('p', { className: 'text-xs mt-1 max-w-3xl', style: { color: 'var(--muted)' } }, calData.note)
+        ),
+        h('button', { onClick: () => onApplyToBayes(vc.recommended_rho), className: 'btn-primary' }, `Apply Empirical ρ=${vc.recommended_rho} to Bayes →`)
+      ),
+      h('div', { className: 'kpi-strip' },
+        h(KpiCell, { label: 'Paired Seats', value: `${calData.n_paired}`, sub: `Mean Δ: ${vc.mean_alliance_swing_pts} pts` }),
+        h(KpiCell, { label: 'σ_region / σ_seat', value: `${vc.sigma_region_pts} / ${vc.sigma_seat_pts}`, sub: 'ANOVA pts (vs 2.4 / 3.0 default)', tone: 'accent' }),
+        h(KpiCell, { label: 'ICC (Regional Share)', value: `${vc.icc}`, sub: `${Math.round((1 - vc.icc) * 100)}% variance is local`, tone: 'info' }),
+        h(KpiCell, { label: 'Seat Elasticity', value: `${vc.elasticity_seats_per_pt}`, sub: 'Seats flipped / 1-pt swing', tone: 'good' }),
+        h(KpiCell, { label: 'LORO AUC / Acc', value: `${lg.loro_auc}`, sub: `${lg.loro_acc_pct}% acc · BSS ${lg.brier_skill_score}`, tone: 'warn' })
+      ),
+      h('div', { className: 'grid grid-cols-1 lg:grid-cols-3 gap-4' },
+        h('div', { className: 'panel p-5' },
+          h('div', { className: 'eyebrow' }, 'Incumbency Reality (2018 → 2023)'),
+          h('h3', { className: 'font-display text-base font-bold mb-2' }, 'Party Seat Retention Rate'),
+          h(EChart, { option: retOpt, height: 245, theme })
+        ),
+        h('div', { className: 'panel p-5' },
+          h('div', { className: 'eyebrow' }, 'Strict Out-of-Sample Evaluation'),
+          h('h3', { className: 'font-display text-base font-bold mb-2' }, 'Leave-One-Region-Out ROC Curve'),
+          h(EChart, { option: rocOpt, height: 245, theme })
+        ),
+        h('div', { className: 'panel p-5' },
+          h('div', { className: 'eyebrow' }, 'Heteroskedasticity Across Regions'),
+          h('h3', { className: 'font-display text-base font-bold mb-2' }, 'Mean Swing & SD by Region'),
+          h(EChart, { option: regOpt, height: 245, theme })
+        )
+      ),
+      h('div', { className: 'grid grid-cols-1 lg:grid-cols-12 gap-4' },
+        h('div', { className: 'lg:col-span-7 panel p-5 overflow-x-auto' },
+          h('div', { className: 'eyebrow mb-1', style: { color: '#3b82f6' } }, 'Pure NumPy IRLS (Newton-Raphson, L2 = 1.0)'),
+          h('h3', { className: 'font-display text-base font-bold mb-3' }, '2018 → 2023 Logistic Coefficients & Odds Ratios'),
+          h('table', { className: 'data-table' },
+            h('thead', null, h('tr', null, h('th', null, 'Feature'), h('th', null, 'β'), h('th', null, 'SE'), h('th', null, 'z-stat'), h('th', null, 'Odds Ratio'), h('th', null, 'p<0.05'))),
+            h('tbody', null, lg.coefs.map((c) => h('tr', { key: c.key },
+              h('td', { className: 'font-medium' }, c.feature),
+              h('td', { className: 'font-mono' }, c.beta.toFixed(4)),
+              h('td', { className: 'font-mono', style: { color: 'var(--muted)' } }, c.se.toFixed(4)),
+              h('td', { className: 'font-mono font-semibold' }, c.z_stat.toFixed(2)),
+              h('td', { className: 'font-mono text-orange-400' }, c.odds_ratio.toFixed(3)),
+              h('td', null, c.significant ? h('span', { className: 'badge text-white', style: { background: '#10b981' } }, 'SIG') : h('span', { className: 'badge', style: { borderColor: 'var(--border)', color: 'var(--dim)' } }, 'NS'))
+            )))
+          )
+        ),
+        h('div', { className: 'lg:col-span-5 panel p-5 overflow-x-auto' },
+          h('div', { className: 'eyebrow mb-1' }, `Global Brier ${lg.loro_brier} vs Baseline ${lg.baseline_brier}`),
+          h('h3', { className: 'font-display text-base font-bold mb-3' }, 'Per-Region LORO CV Folds'),
+          h('table', { className: 'data-table' },
+            h('thead', null, h('tr', null, h('th', null, 'Held-Out Region'), h('th', null, 'n'), h('th', null, 'Acc %'), h('th', null, 'Brier'))),
+            h('tbody', null, lg.folds.map((f) => h('tr', { key: f.region },
+              h('td', { className: 'font-medium' }, f.region),
+              h('td', { className: 'font-mono' }, f.n),
+              h('td', { className: 'font-mono text-emerald-400' }, `${f.acc_pct}%`),
+              h('td', { className: 'font-mono', style: { color: 'var(--muted)' } }, f.brier.toFixed(4))
+            )))
+          )
+        )
+      ),
+      h('div', { className: 'panel p-5 overflow-x-auto' },
+        h('div', { className: 'eyebrow mb-1', style: { color: 'var(--accent)' } }, 'Defections, Candidate Churn & Local Waves'),
+        h('h3', { className: 'font-display text-base font-bold mb-3' }, 'Biggest 2018 → 2023 Constituency Swing Outliers'),
+        h('table', { className: 'data-table' },
+          h('thead', null, h('tr', null, h('th', null, 'AC / Seat'), h('th', null, 'Region'), h('th', null, '2018 → 2023'), h('th', null, '18 %'), h('th', null, '23 %'), h('th', null, 'Swing (pts)'), h('th', null, 'MLA Changed'))),
+          h('tbody', null, calData.outliers.map((o) => h('tr', { key: o.ac_no, className: 'cursor-pointer', onClick: () => onSelectAc(o.ac_no) },
+            h('td', null, h('strong', null, `#${o.ac_no} ${o.constituency}`)),
+            h('td', { style: { color: 'var(--muted)' } }, o.region),
+            h('td', { className: 'font-mono text-xs' }, `${o.winner_2018} → ${o.winner_2023}`),
+            h('td', { className: 'font-mono' }, `${o.margin_2018}%`),
+            h('td', { className: 'font-mono' }, `${o.margin_2023}%`),
+            h('td', { className: `font-mono font-bold ${o.alliance_swing >= 0 ? 'text-emerald-400' : 'text-rose-400'}` }, `${o.alliance_swing > 0 ? '+' : ''}${o.alliance_swing}`),
+            h('td', { className: 'font-mono text-xs' }, o.candidate_changed ? 'YES' : 'NO')
+          )))
         )
       )
     );

@@ -122,6 +122,8 @@
         return jsonResp({ seats, count: seats.length });
       }
       if (path === '/api/history-summary') return jsonResp(await loadJson('history-summary.json'));
+      if (path === '/api/calibration') return jsonResp(await loadJson('calibration.json'));
+      if (path === '/api/openapi.json') return jsonResp(await loadJson('openapi.json'));
       if (path === '/api/quant') return jsonResp(await loadJson('quant.json'));
       if (path === '/api/bayesian') return jsonResp(await loadJson('bayesian.json'));
       if (path === '/api/seat-sharing') return jsonResp(await loadJson('seat-sharing.json'));

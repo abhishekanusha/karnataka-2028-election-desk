@@ -140,6 +140,28 @@ class TestKarnatakaModels(unittest.TestCase):
         self.assertEqual(vc["Congress"], 80)
         self.assertEqual(vc["JD(S)"], 37)
 
+    def test_empirical_calibration_engine(self) -> None:
+        import json
+
+        import calibration_engine as ce
+
+        with open(os.path.join(WEB_DIR, "core", "history_2018.json"), encoding="utf-8") as f:
+            h18 = {int(k): v for k, v in json.load(f)["seats"].items()}
+        with open(os.path.join(WEB_DIR, "core", "candidates_2023.json"), encoding="utf-8") as f:
+            c23 = {int(k): v for k, v in json.load(f)["seats"].items()}
+
+        res = ce.run_empirical_calibration(self.df, h18, c23)
+        self.assertGreaterEqual(res["n_paired"], 200)
+        vc = res["variance_components"]
+        self.assertGreater(vc["sigma_seat_pts"], vc["sigma_region_pts"])
+        self.assertTrue(0.0 <= vc["icc"] <= 1.0)
+        self.assertTrue(0.0 <= res["logistic"]["loro_auc"] <= 1.0)
+        self.assertEqual(len(res["retention"]), 3)
+        self.assertGreater(len(res["outliers"]), 0)
+        # Ensure JD(S) swing uses JD(S) column, not Congress column
+        jds_row = next(r for r in res["retention"] if r["party"] == "JD(S)")
+        self.assertLess(jds_row["mean_swing_pts"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

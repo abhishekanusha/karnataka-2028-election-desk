@@ -37,6 +37,7 @@ if CORE_DIR not in sys.path:
     sys.path.insert(0, CORE_DIR)
 
 import bayesian_engine as be  # noqa: E402
+import calibration_engine as ce  # noqa: E402
 import geo_data  # noqa: E402
 import news_pipeline  # noqa: E402
 import quant_engine as qe  # noqa: E402
@@ -44,7 +45,7 @@ import war_room_data as wr  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
-DB_PATH = os.getenv("TRACKER_DB", r"C:\Users\user\.gemini\antigravity\scratch\karnataka-tracker-v3\tracker.db")
+DB_PATH = news_pipeline.DB_PATH
 SPENDING_CSV = os.path.join(CORE_DIR, "spending.csv")
 
 BASE_DF = geo_data.attach_geo(wr.load_war_room_seats())
@@ -110,8 +111,9 @@ HISTORY_2018_MAP = _load_history_2018()
 
 
 def _ensure_ops_tables() -> None:
-    if not os.path.exists(os.path.dirname(DB_PATH)):
-        return
+    parent = os.path.dirname(DB_PATH)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -805,6 +807,8 @@ async def api_audit(_request: Request) -> JSONResponse:
     _rec("Candidate Dataset", len(CANDIDATES_MAP) == 224, f"{len(CANDIDATES_MAP)} records, {sum(1 for c in CANDIDATES_MAP.values() if c.get('winner_photo'))} winner photos")
     _rec("GeoJSON 224 Polygons", len(GEO_META_MAP) == 224, f"{len(GEO_META_MAP)} AC polygons, {len({v['pc_name'] for v in GEO_META_MAP.values() if v.get('pc_name')})} LS PCs")
     _rec("2018 History Dataset", len(HISTORY_2018_MAP) == 224, f"{len(HISTORY_2018_MAP)} seats (BJP 104 / INC 80 / JDS 37)")
+    cal = ce.run_empirical_calibration(BASE_DF, HISTORY_2018_MAP, CANDIDATES_MAP)
+    _rec("Empirical 2018→2023 Fit", cal["n_paired"] >= 200 and cal["logistic"]["loro_auc"] > 0.5, f"n={cal['n_paired']} · ICC={cal['variance_components']['icc']} · LORO AUC={cal['logistic']['loro_auc']}")
 
     min_eig = float(np.linalg.eigvalsh(qe.build_region_corr_matrix(0.6)).min())
     _rec("Covariance PD (ρ=0.6)", min_eig > 0.0, f"min λ = {min_eig:.4f}")
@@ -871,6 +875,52 @@ async def api_metrics(_request: Request) -> PlainTextResponse:
 
 async def api_clear_cache(_request: Request) -> JSONResponse:
     return JSONResponse({"cleared": _cache_clear(), "remaining": 0})
+
+
+async def api_calibration(_request: Request) -> JSONResponse:
+    cached = _cache_get("calibration:v1")
+    if cached is not None:
+        return JSONResponse(cached)
+    payload = ce.run_empirical_calibration(BASE_DF, HISTORY_2018_MAP, CANDIDATES_MAP)
+    _cache_set("calibration:v1", payload)
+    return JSONResponse(payload)
+
+
+async def api_openapi(_request: Request) -> JSONResponse:
+    """OpenAPI 3.1.0 machine-readable API specification."""
+    paths = {}
+    specs = [
+        ("get", "/api/health", "Liveness check and row count"),
+        ("get", "/api/war-room", "224 seats, swing curve, Cholesky P(113+), regions, field notes"),
+        ("get", "/api/map", "224 constituency coordinates and swing status"),
+        ("get", "/api/geojson/ac", "Official 224 AC GeoJSON polygons"),
+        ("get", "/api/geojson/districts", "30 pre-Vijayanagara district overlay GeoJSON"),
+        ("get", "/api/history-summary", "2018→2023 seat transition matrix & Sankey flow"),
+        ("get", "/api/calibration", "Empirical 2018→2023 ANOVA variance components, IRLS logistic regression & LORO CV"),
+        ("get", "/api/bayesian", "Normal–Normal conjugate poll updater, LORO stress test & calibration"),
+        ("get", "/api/quant", "3,000-run Cholesky MC, tornado, concave water-filling optimizer & Pareto frontier"),
+        ("get", "/api/seat-sharing", "BJP–JD(S) seat-sharing swap simulator"),
+        ("get", "/api/contestant-sentiment", "Candidate-level live headline sentiment & scope breakdown"),
+        ("get", "/api/news", "TF-IDF clustering, aspect sentiment, anomalies, leaders & publishers"),
+        ("post", "/api/news/refresh", "Pull 14 regional + Kannada RSS feeds (10s cooldown)"),
+        ("get", "/api/seat-news", "Matched live headlines for constituency/district"),
+        ("get", "/api/field-notes", "Read SQLite-persisted constituency field notes"),
+        ("post", "/api/field-notes", "Upsert constituency field note into SQLite WAL"),
+        ("post", "/api/data/upload", "Schema-validated CSV upload (5 MB cap)"),
+        ("get", "/api/data-completeness", "Populated vs missing dataset ledger"),
+        ("get", "/api/briefing", "Executive presentation-ready snapshot"),
+        ("get", "/api/diagnostics", "Per-route p50/p95 latency, cache stats, WAL mode & correlation matrix"),
+        ("get", "/api/audit", "9-point live mathematical & dataset integrity audit"),
+        ("get", "/api/metrics", "Prometheus text exposition metrics"),
+        ("post", "/api/ops/clear-cache", "Flush TTL cache"),
+    ]
+    for method, route, desc in specs:
+        paths.setdefault(route, {})[method] = {"summary": desc, "responses": {"200": {"description": "OK"}}}
+    return JSONResponse({
+        "openapi": "3.1.0",
+        "info": {"title": "Karnataka 2028 Election Intelligence API", "version": "4.0.0"},
+        "paths": paths,
+    })
 
 
 async def api_data_completeness(_request: Request) -> JSONResponse:
@@ -1199,6 +1249,8 @@ app = Starlette(
         Route("/api/metrics", api_metrics),
         Route("/api/ops/clear-cache", api_clear_cache, methods=["POST"]),
         Route("/api/data-completeness", api_data_completeness),
+        Route("/api/calibration", api_calibration),
+        Route("/api/openapi.json", api_openapi),
         Route("/api/history-summary", api_history_summary),
         Route("/api/field-notes", api_field_notes_get, methods=["GET"]),
         Route("/api/field-notes", api_field_notes_post, methods=["POST"]),
